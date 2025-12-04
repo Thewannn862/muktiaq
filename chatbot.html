@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chatbot</title>
+
+  <!-- CSS global situs -->
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layouts">
+    <!-- TOPBAR -->
+    <section class="topbar">
+      <h3>CHATBOT</h3>
+      <a href="logout.php" class="logout-btn">Logout</a>
+    </section>
+
+    <!-- KONTEN -->
+    <section class="items">
+      <!-- ====== AQI Chatbot ====== -->
+      <div id="aqi-chatbot"></div>
+      <script>
+      (function () {
+        /* PAKAI API BACKEND SENDIRI (bukan n8n test url) */
+        const WEBHOOK_URL = 'api/air_quality.php';
+
+        const host = document.getElementById('aqi-chatbot');
+        const shadow = host.attachShadow({ mode: 'open' });
+
+        shadow.innerHTML = `
+          <style>
+            :host{
+              all: initial;
+              display:block;
+              width:100%;
+              --botbar-h: 56px;
+              --composer-h: 52px;
+            }
+            *,*:before,*:after{ box-sizing:border-box; }
+
+            .chat-wrap{
+              font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+              color:#e0e0e0; background:#1a1a1a; border-radius:12px;
+              padding: clamp(10px, 2vw, 14px);
+              box-shadow:0 2px 8px rgba(0,0,0,.35);
+              display:flex; flex-direction:column; gap:12px;
+              width:100%;
+              min-height: 60vh;
+            }
+
+            .thread{
+              flex:1 1 auto;
+              min-height: 40vh;
+              overflow:auto;
+              padding: clamp(8px, 1.5vw, 12px);
+              border:1px solid #222; border-radius:10px;
+              background: linear-gradient(#121417,#0d1117);
+              scroll-behavior: smooth;
+              padding-bottom: calc(var(--composer-h) + 16px);
+            }
+
+            .composer{
+              position: sticky;
+              bottom: calc(env(safe-area-inset-bottom, 0px) + var(--botbar-h));
+              z-index: 5;
+              display:flex; align-items:center; gap:10px;
+              padding-top: 8px;
+              background: linear-gradient(180deg, rgba(26,26,26,0) 0%, rgba(26,26,26,.85) 35%, rgba(26,26,26,1) 100%);
+            }
+            .composer-inner{ display:flex; width:100%; gap:10px; }
+
+            .composer input{
+              flex:1 1 auto; min-width:0; height: var(--composer-h);
+              padding: 12px 14px;
+              background:#0f131a; color:#e0e0e0;
+              border:1px solid #273043; border-radius:12px;
+              font-size: clamp(13px, 1.6vw, 14px);
+            }
+            .composer input:focus{
+              outline:none; border-color:#00c49a; box-shadow:0 0 0 4px rgba(0,196,154,.15);
+            }
+
+            .composer button{
+              width: var(--composer-h);
+              height: var(--composer-h);
+              display:inline-grid; place-items:center;
+              border:0; border-radius:12px; cursor:pointer;
+              background:#00c49a; color:#071318; font-weight:700;
+              box-shadow:0 6px 16px rgba(0,196,154,.35);
+              transition: transform .06s ease;
+              padding:0;
+              line-height:1;
+            }
+            .composer button:active{ transform: translateY(1px); box-shadow:0 3px 8px rgba(0,196,154,.25); }
+            .composer button svg{ width:18px; height:18px; fill:#071318; }
+
+            .msg{ display:flex; gap:10px; margin:10px 0; align-items:flex-end; }
+            .msg.user{ justify-content:flex-end; }
+            .msg.bot { justify-content:flex-start; }
+
+            .avatar{
+              width: clamp(28px, 4.2vw, 36px);
+              height: clamp(28px, 4.2vw, 36px);
+              border-radius:50%; display:grid; place-items:center; flex:0 0 auto;
+              box-shadow:0 2px 8px rgba(0,0,0,.35);
+            }
+            .avatar.user{ background:#243041; }
+            .avatar.bot { background:#00c49a; }
+            .avatar svg{ width: clamp(14px, 2.4vw, 18px); height: clamp(14px, 2.4vw, 18px); fill:#0b1220; }
+            .avatar.user svg{ fill:#cbd5e1; }
+
+            .bubble{
+              max-width: min(78%, 1100px);
+              padding: clamp(8px, 1.6vw, 10px) clamp(10px, 2vw, 12px);
+              border-radius:14px; line-height:1.45;
+              font-size: clamp(13px, 1.6vw, 14px);
+              border:1px solid #223; box-shadow:0 2px 10px rgba(0,0,0,.25);
+              white-space:pre-wrap; word-wrap:break-word; color:#e0e0e0;
+            }
+            .msg.user .bubble{ background:rgba(0,196,154,.12); border-top-right-radius:6px; }
+            .msg.bot  .bubble{ background:#1a1f29; border-top-left-radius:6px; }
+            .timestamp{ font-size: clamp(11px, 1.3vw, 12px); color:#94a3b8; margin-top:4px; }
+
+            @media (max-width: 480px){
+              .chat-wrap{ border-radius:10px; gap:10px; }
+              .msg{ margin:8px 0; gap:8px; }
+              .bubble{ max-width:88%; }
+            }
+            @media (prefers-reduced-motion: reduce){
+              .composer button, .chat-wrap, .thread{ scroll-behavior:auto; transition:none !important; }
+            }
+          </style>
+
+          <div class="chat-wrap">
+            <div class="thread" id="thread" aria-live="polite"></div>
+
+            <div class="composer">
+              <div class="composer-inner">
+                <input id="input" type="text" placeholder="Ketik pertanyaan…" autocomplete="off" />
+                <button id="send" type="button" aria-label="Kirim" title="Kirim">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2 .01 7z"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        const thread = shadow.getElementById('thread');
+        const input  = shadow.getElementById('input');
+        const send   = shadow.getElementById('send');
+
+        const icoUser = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5Zm0 2c-5 0-9 2.5-9 5.5A1.5 1.5 0 0 0 4.5 21h15A1.5 1.5 0 0 0 21 19.5C21 16.5 17 14 12 14Z"/></svg>';
+        const icoBot  = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v3h-2z"/><path d="M5 8a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v7a4 4 0 0 1-4 4h-6a4 4 0 0 1-4-4z"/><circle cx="9.5" cy="11.5" r="1.5"/><circle cx="14.5" cy="11.5" r="1.5"/></svg>';
+
+        const stamp = () => new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+        const scrollDown = () => { thread.scrollTop = thread.scrollHeight; };
+
+        function addMessage(role, text){
+          const row = document.createElement('div');
+          row.className = 'msg ' + role;
+
+          const avatar = document.createElement('div');
+          avatar.className = 'avatar ' + role;
+          avatar.innerHTML = role === 'user' ? icoUser : icoBot;
+
+          const col = document.createElement('div');
+          const bubble = document.createElement('div'); bubble.className = 'bubble';
+          bubble.textContent = String(text || '');
+          const time = document.createElement('div'); time.className = 'timestamp';
+          time.textContent = stamp();
+
+          col.appendChild(bubble); col.appendChild(time);
+
+          if(role === 'bot'){ row.appendChild(avatar); row.appendChild(col); }
+          else{ row.appendChild(col); row.appendChild(avatar); }
+
+          thread.appendChild(row);
+          scrollDown();
+        }
+
+        function showTyping(){
+          const id = 't-' + Date.now();
+          const row = document.createElement('div');
+          row.className = 'msg bot typing';
+          row.dataset.id = id;
+
+          const avatar = document.createElement('div');
+          avatar.className = 'avatar bot';
+          avatar.innerHTML = icoBot;
+
+          const bubble = document.createElement('div');
+          bubble.className = 'bubble';
+          bubble.textContent = '…';
+
+          row.appendChild(avatar); row.appendChild(bubble);
+          thread.appendChild(row); scrollDown();
+          return id;
+        }
+
+        function hideTyping(id){
+          const el = thread.querySelector('.msg.typing[data-id="' + id + '"]');
+          if (el) el.remove();
+        }
+
+        /* ===== Parser waktu Bahasa Indonesia → "YYYY-MM-DD HH:MM:SS" (waktu lokal browser) ===== */
+        function pad(n){return String(n).padStart(2,'0')}
+        function fmt(d){ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` }
+
+        function parseTsID(text){
+          if(!text) return null;
+          const s = text.toLowerCase().trim();
+
+          // 1) Format ISO-like 2025-10-01 10:42[:ss] / 2025/10/01 10:42
+          let m = s.match(/(\d{4})[-/](\d{2})[-/](\d{2})[ t](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+          if(m){
+            const [_,y,mm,dd,hh,mi,ss] = m;
+            return `${y}-${mm}-${dd} ${pad(hh)}:${mi}:${pad(ss||0)}`;
+          }
+
+          // 2) "22 oktober 2025 jam 11.00" / "22 okt 2025 11:00"
+          const blnMap = {januari:1,februari:2,maret:3,april:4,mei:5,juni:6,juli:7,agustus:8,september:9,oktober:10,november:11,desember:12,jan:1,feb:2,mar:3,apr:4,mei2:5,jun:6,jul:7,agu:8,sep:9,okt:10,nov:11,des:12};
+          m = s.match(/(\d{1,2})\s*(jan(uari)?|feb(ruari)?|mar(et)?|apr(il)?|mei|jun(i)?|jul(i)?|agu(stus)?|sep(tember)?|okt(ober)?|nov(ember)?|des(ember)?)\s*(\d{4})[^0-9]*(?:jam\s*)?(\d{1,2})(?:[.:](\d{1,2}))?/i);
+          if(m){
+            const dd = pad(m[1]);
+            const monKey = (m[2]||'').toLowerCase();
+            const mon = blnMap[monKey] || blnMap[monKey.slice(0,3)];
+            const yyyy = m[14];
+            const hh = pad(m[15]||'00');
+            const mi = pad(m[16]||'00');
+            if(mon) return `${yyyy}-${pad(mon)}-${dd} ${hh}:${mi}:00`;
+          }
+
+          // 3) "hari ini jam 11", "kemarin 14:30", "besok 09:00"
+          const now = new Date();
+          let base = new Date(now);
+          if(/\bkemarin\b/.test(s)) base.setDate(base.getDate()-1);
+          else if(/\bbesok\b/.test(s)) base.setDate(base.getDate()+1);
+          else if(/\bhari ini\b/.test(s)) {/*stay today*/}
+
+          m = s.match(/jam\s*(\d{1,2})(?:[.:](\d{1,2}))?/);
+          if(m){
+            base.setHours(parseInt(m[1],10), parseInt(m[2]||'0',10), 0, 0);
+            return fmt(base);
+          }
+
+          // 4) "2 jam lalu" / "30 menit lalu"
+          m = s.match(/(\d{1,2})\s*jam\s*lalu/);
+          if(m){ const d = new Date(now); d.setHours(d.getHours()-parseInt(m[1],10)); return fmt(d); }
+          m = s.match(/(\d{1,2})\s*menit\s*lalu/);
+          if(m){ const d = new Date(now); d.setMinutes(d.getMinutes()-parseInt(m[1],10)); return fmt(d); }
+
+          return null; // nggak ketemu → biarkan server ambil terbaru
+        }
+
+        async function sendMessage(){
+          const text = (input.value || '').trim();
+          if(!text){ input.focus(); return; }
+
+          addMessage('user', text);
+          input.value = ''; input.focus();
+
+          const t = showTyping();
+          send.disabled = true;
+          try{
+            // Auto parse ts dari teks user
+            const ts = parseTsID(text);
+            const body = ts ? { user_question: text, ts } : { user_question: text };
+
+            const res = await fetch(WEBHOOK_URL, {
+              method:'POST',
+              headers:{'Content-Type':'application/json'},
+              body: JSON.stringify(body)
+            });
+
+            let reply = 'Oke.';
+            try {
+              const data = await res.clone().json();
+              reply = (data && (data.reply || data.message || data.text)) || reply;
+            } catch {
+              try {
+                const raw = await res.text();
+                if (raw) reply = raw;
+              } catch {}
+            }
+
+            hideTyping(t);
+            addMessage('bot', reply);
+          }catch(err){
+            hideTyping(t);
+            addMessage('bot', 'Gangguan jaringan. Coba lagi ya.');
+            console.error(err);
+          }finally{
+            send.disabled = false;
+          }
+        }
+
+        input.addEventListener('keydown', function (e) {
+          if(e.key === 'Enter' && !e.shiftKey){
+            e.preventDefault();
+            sendMessage();
+          }
+        });
+        send.addEventListener('click', sendMessage);
+
+        addMessage('bot','Halo! gua bisa bantu lu? \nFormat pertanyaan: "Tanggal & jam standar YYYY-MM-DD HH:MM[:SS]? dan Tanggal Indonesia + jam?"');
+      })();
+      </script>
+      <!-- ====== /AQI Chatbot ====== -->
+    </section>
+
+    <!-- BOTTOMBAR -->
+    <section class="bottombar">
+      <ul>
+        <li><a href="index.php"><i class="fa-solid fa-home"></i></a></li>
+        <li><a href="history.php"><i class="fa-solid fa-clock-rotate-left"></i></a></li>
+        <li><a href="chatbot.html"><i class="fa-solid fa-robot"></i></a></li>
+      </ul>
+    </section>
+  </div>
+
+  <!-- Font Awesome (tetap di light DOM) -->
+  <link rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"
+        crossorigin="anonymous" referrerpolicy="no-referrer" />
+</body>
+</html>
